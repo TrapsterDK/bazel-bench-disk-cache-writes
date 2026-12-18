@@ -12,8 +12,11 @@ at the SHAs in `.github/workflows/bench.yml`.
 
 ## Workloads (`bench/gen.py`)
 
-Both run with `--spawn_strategy=local` and an empty `--disk_cache`. Metric:
-the wall time of `bazel build //...`, which waits for the disk cache uploads.
+Both run with `--spawn_strategy=local` and an empty `--disk_cache`. Metrics:
+the wall time of `bazel build //...`, which waits for the disk cache uploads,
+and how long other I/O on the disk waits during the build: `bench/probe.py`
+writes, fsyncs and renames a 4 KiB file next to the disk cache every 100 ms,
+and the 99th percentile and maximum of those latencies are reported.
 
 - `spawns`: 500 genrules, each writing 40 outputs of 16 KiB of random bytes
   with one `head` process per output: 20,000 CAS entries and 500 action
@@ -28,5 +31,5 @@ In each round both binaries build once, one after the other on the same
 runner, each with a fresh server, a deleted output base and an empty disk
 cache; the binary that goes first alternates between rounds. Round 0 fills the
 repository cache and isn't reported. `bench/summarize.py` prints the median of
-each binary and the median of the per-round differences. The raw results, logs
-and profiles are uploaded as the `res-<workload>` artifacts.
+each binary and the median of the per-round differences. The raw results, logs,
+profiles and probe latencies are uploaded as the `res-<workload>` artifacts.

@@ -11,9 +11,10 @@ set -u
 
 MODE=$1 BINDIR=$2 WS=$3 OUT=$4 ROUNDS=$5
 ROOT=${BENCH_ROOT:-$HOME/b}
-mkdir -p "$OUT/logs" "$OUT/profiles" "$ROOT"
+mkdir -p "$OUT/logs" "$OUT/profiles" "$OUT/probe" "$ROOT/probe"
+PROBE=$(dirname "$0")/probe.py
 RES=$OUT/results.tsv
-printf 'mode\tround\tarm\trc\twall_ms\n' > "$RES"
+printf 'mode\tround\tarm\trc\twall_ms\tprobe_p99_ms\tprobe_max_ms\n' > "$RES"
 
 # bz ARM COMMAND...: every binary has its own output base and disk cache.
 bz() {
@@ -24,10 +25,13 @@ bz() {
 
 round() {
   local r=$1 arm=$2
-  local id="${r}_${arm}" t0 t1 rc
+  local id="${r}_${arm}" t0 t1 rc probe
   bz "$arm" shutdown > /dev/null 2>&1
   rm -rf "$ROOT/ob-$arm" "$ROOT/dc-$arm"
   sync
+  # The probe writes next to the disk cache, on the same filesystem.
+  python3 -I "$PROBE" "$ROOT/probe" "$OUT/probe/$id.txt" &
+  probe=$!
   t0=$(date +%s%N)
   bz "$arm" build --color=no --curses=no --noshow_progress --lockfile_mode=off \
     --experimental_convenience_symlinks=ignore --repository_cache="$ROOT/repo" \
@@ -35,7 +39,9 @@ round() {
     --profile="$OUT/profiles/$id.json.gz" //... > "$OUT/logs/$id.log" 2>&1
   rc=$?
   t1=$(date +%s%N)
-  printf '%s\t%s\t%s\t%s\t%s\n' "$MODE" "$r" "$arm" "$rc" "$(( (t1 - t0) / 1000000 ))" >> "$RES"
+  kill "$probe"; wait "$probe" 2> /dev/null
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$MODE" "$r" "$arm" "$rc" "$(( (t1 - t0) / 1000000 ))" \
+    "$(sort -g "$OUT/probe/$id.txt" | awk '{v[NR]=$1} END {i=int(NR*0.99); if (i<1) i=1; printf "%.1f\t%.1f", v[i], v[NR]}')" >> "$RES"
   bz "$arm" shutdown > /dev/null 2>&1
 }
 
