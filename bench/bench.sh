@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # Benchmarks base/bazel against patched/bazel on one runner (see README.md).
 #
-# Usage: bench.sh BINDIR WORKSPACE OUTDIR ROUNDS
+# Usage: bench.sh MODE BINDIR WORKSPACE OUTDIR ROUNDS
+#   MODE     the workload gen.py wrote (spawns or split)
 #   BINDIR   contains base/bazel and patched/bazel
 #   ROUNDS   measured rounds; in each, both binaries build the workspace with a
 #            fresh server, a clean output base and an empty disk cache, and the
 #            binary that goes first alternates between rounds
 set -u
 
-BINDIR=$1 WS=$2 OUT=$3 ROUNDS=$4
+MODE=$1 BINDIR=$2 WS=$3 OUT=$4 ROUNDS=$5
 ROOT=${BENCH_ROOT:-$HOME/b}
 mkdir -p "$OUT/logs" "$OUT/profiles" "$ROOT"
 RES=$OUT/results.tsv
-printf 'round\tarm\trc\twall_ms\n' > "$RES"
+printf 'mode\tround\tarm\trc\twall_ms\n' > "$RES"
 
 # bz ARM COMMAND...: every binary has its own output base and disk cache.
 bz() {
@@ -34,7 +35,7 @@ round() {
     --profile="$OUT/profiles/$id.json.gz" //... > "$OUT/logs/$id.log" 2>&1
   rc=$?
   t1=$(date +%s%N)
-  printf '%s\t%s\t%s\t%s\n' "$r" "$arm" "$rc" "$(( (t1 - t0) / 1000000 ))" >> "$RES"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$MODE" "$r" "$arm" "$rc" "$(( (t1 - t0) / 1000000 ))" >> "$RES"
   bz "$arm" shutdown > /dev/null 2>&1
 }
 

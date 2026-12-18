@@ -10,12 +10,17 @@ bazelbuild/bazel master commit it is based on:
 Both binaries are built from [TrapsterDK/bazel](https://github.com/TrapsterDK/bazel)
 at the SHAs in `.github/workflows/bench.yml`.
 
-## Workload (`bench/gen.py`)
+## Workloads (`bench/gen.py`)
 
-50 packages of 10 genrules, each writing 40 outputs of 16 KiB of random bytes,
-run with `--spawn_strategy=local`. A build with an empty `--disk_cache` stores
-20,000 CAS entries and 500 action results. Metric: the wall time of
-`bazel build //...`, which waits for the disk cache uploads.
+Both run with `--spawn_strategy=local` and an empty `--disk_cache`. Metric:
+the wall time of `bazel build //...`, which waits for the disk cache uploads.
+
+- `spawns`: 500 genrules, each writing 40 outputs of 16 KiB of random bytes
+  with one `head` process per output: 20,000 CAS entries and 500 action
+  results.
+- `split`: 100 genrules, each splitting 1.6 MiB of random bytes into 400
+  outputs of 4 KiB with one `split` process: 40,000 CAS entries and 100
+  action results.
 
 ## Method (`bench/bench.sh`)
 
@@ -24,4 +29,4 @@ runner, each with a fresh server, a deleted output base and an empty disk
 cache; the binary that goes first alternates between rounds. Round 0 fills the
 repository cache and isn't reported. `bench/summarize.py` prints the median of
 each binary and the median of the per-round differences. The raw results, logs
-and profiles are uploaded as the `res` artifact.
+and profiles are uploaded as the `res-<workload>` artifacts.

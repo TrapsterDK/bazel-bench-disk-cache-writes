@@ -58,6 +58,10 @@ jobs:
 
   bench:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [spawns, split]
     runs-on: ubuntu-22.04
     timeout-minutes: 300
     steps:
@@ -77,13 +81,27 @@ jobs:
           nproc
           df -h "$HOME"
       - name: Generate workload
-        run: python3 -I harness/bench/gen.py "$PWD/ws"
+        run: python3 -I harness/bench/gen.py ${{ matrix.mode }} "$PWD/ws"
       - name: Bench
-        run: harness/bench/bench.sh "$PWD/bins" "$PWD/ws" "$RUNNER_TEMP/res" "${{ inputs.rounds }}"
+        run: harness/bench/bench.sh ${{ matrix.mode }} "$PWD/bins" "$PWD/ws" "$RUNNER_TEMP/res" "${{ inputs.rounds }}"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: res
+          name: res-${{ matrix.mode }}
           path: ${{ runner.temp }}/res
-      - if: always()
-        run: python3 -I harness/bench/summarize.py "$RUNNER_TEMP/res/results.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  summarize:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: res-*
+          path: res
+      - run: python3 -I bench/summarize.py res/*/results.tsv | tee summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summary
+          path: summary.md
