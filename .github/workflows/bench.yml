@@ -1,0 +1,89 @@
+# Benchmarks the disk cache write limit against its bazelbuild/bazel base.
+# See README.md for the binaries, workload and method.
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Measured rounds (each builds once per binary with a fresh server, output base and disk cache)
+        default: "12"
+
+permissions:
+  contents: read
+
+env:
+  BAZEL_REPO: TrapsterDK/bazel
+  # bazelbuild/bazel master, the parent of the change
+  SHA_base: dfe6c543feb1d61d3451a9894c37af99db499960
+  # Limit concurrent disk cache writes
+  SHA_patched: ac254f9489b7dd6a7f94f144ffd13e5d0b109368
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [base, patched]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - id: sha
+        run: echo "sha=${{ env[format('SHA_{0}', matrix.arm)] }}" >> "$GITHUB_OUTPUT"
+      # Each binary is built once per SHA; later runs reuse it.
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: bazel-bin-v1-${{ runner.os }}-${{ steps.sha.outputs.sha }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BAZEL_REPO }}
+          ref: ${{ steps.sha.outputs.sha }}
+          path: src
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: bazelbuild/setup-bazelisk@v3
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build Bazel
+        working-directory: src
+        run: |
+          bazel build -c opt --color=no --curses=no //src:bazel
+          mkdir -p ../out && cp bazel-bin/src/bazel ../out/
+          ../out/bazel --nohome_rc --output_user_root="$RUNNER_TEMP/v" version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bazel-${{ matrix.arm }}
+          path: out/*
+
+  bench:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bazel-*
+          path: bins
+      - name: Arrange binaries
+        run: |
+          for a in base patched; do
+            mv "bins/bazel-$a" "bins/$a"; chmod +x bins/$a/bazel
+          done
+          ls -l bins/*
+          nproc
+          df -h "$HOME"
+      - name: Generate workload
+        run: python3 -I harness/bench/gen.py "$PWD/ws"
+      - name: Bench
+        run: harness/bench/bench.sh "$PWD/bins" "$PWD/ws" "$RUNNER_TEMP/res" "${{ inputs.rounds }}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: res
+          path: ${{ runner.temp }}/res
+      - if: always()
+        run: python3 -I harness/bench/summarize.py "$RUNNER_TEMP/res/results.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
